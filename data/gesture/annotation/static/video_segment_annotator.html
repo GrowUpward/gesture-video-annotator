@@ -1,0 +1,1351 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>手势视频区间标注</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #0b0f14;
+      --panel: #121820;
+      --panel-2: #18212b;
+      --line: #2b3947;
+      --text: #eef4f8;
+      --muted: #8fa1b2;
+      --accent: #48d3a0;
+      --accent-2: #5ca8ff;
+      --danger: #ff6d7a;
+      --warning: #ffc857;
+      --radius: 12px;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-width: 980px;
+      background: radial-gradient(circle at 20% -10%, #193247 0, transparent 35%), var(--bg);
+      color: var(--text);
+      font-family: Inter, "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+    }
+    button, input, select { font: inherit; }
+    button {
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: var(--panel-2);
+      color: var(--text);
+      padding: 8px 12px;
+      cursor: pointer;
+    }
+    button:hover { border-color: #557087; background: #202d39; }
+    button:disabled { opacity: .45; cursor: default; }
+    button.primary { background: var(--accent); color: #06140f; border-color: var(--accent); font-weight: 700; }
+    button.primary:hover { background: #65e0b3; }
+    button.danger { color: #ffd9dc; border-color: #663943; }
+    a.button-link { border: 1px solid var(--line); border-radius: 8px; background: var(--panel-2); color: var(--text); padding: 8px 12px; text-decoration: none; white-space: nowrap; }
+    a.button-link:hover { border-color: #557087; background: #202d39; }
+    input, select {
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: #0e141b;
+      color: var(--text);
+      padding: 8px 10px;
+      outline: none;
+    }
+    input:focus, select:focus { border-color: var(--accent-2); box-shadow: 0 0 0 2px #5ca8ff22; }
+    .app-header {
+      height: 64px;
+      display: flex;
+      align-items: center;
+      gap: 18px;
+      padding: 0 22px;
+      border-bottom: 1px solid var(--line);
+      background: #0b1118dd;
+      backdrop-filter: blur(10px);
+      position: sticky;
+      top: 0;
+      z-index: 10;
+    }
+    .brand { font-weight: 750; letter-spacing: .02em; white-space: nowrap; }
+    .brand span { color: var(--accent); }
+    .video-nav { min-width: 430px; max-width: 780px; flex: 1; display: flex; align-items: center; gap: 6px; }
+    #videoSelect { min-width: 240px; max-width: none; flex: 1; }
+    .video-nav button { padding: 8px 10px; white-space: nowrap; }
+    .save-state { margin-left: auto; color: var(--muted); font-size: 13px; white-space: nowrap; }
+    .save-state.ok { color: var(--accent); }
+    .save-state.error { color: var(--danger); }
+    main { padding: 18px 22px 28px; }
+    .workspace { display: grid; grid-template-columns: minmax(610px, 1.7fr) minmax(330px, .8fr); gap: 16px; }
+    .panel { background: #111820eb; border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
+    .panel-title { display: flex; align-items: center; justify-content: space-between; padding: 13px 15px; border-bottom: 1px solid var(--line); font-size: 14px; font-weight: 650; }
+    .meta { color: var(--muted); font-size: 12px; font-weight: 400; }
+    .viewer {
+      position: relative;
+      background: #030507;
+      height: min(62vh, 700px);
+      min-height: 390px;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      overflow: hidden;
+    }
+    .viewer img, .viewer video {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      display: block;
+      opacity: 0;
+      transition: opacity 70ms ease-out;
+      pointer-events: none;
+    }
+    .viewer .media-active { opacity: 1; }
+    .hidden { display: none !important; }
+    .frame-badge {
+      position: absolute;
+      top: 12px;
+      left: 12px;
+      padding: 7px 10px;
+      border-radius: 8px;
+      background: #020406c7;
+      border: 1px solid #ffffff20;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-weight: 700;
+      pointer-events: none;
+    }
+    .marker-badges { position: absolute; top: 12px; right: 12px; display: flex; gap: 6px; pointer-events: none; }
+    .marker-badge { background: #020406c7; border: 1px solid #ffffff20; border-radius: 8px; padding: 6px 9px; font-size: 12px; }
+    .marker-badge.in { color: var(--accent); }
+    .marker-badge.out { color: var(--warning); }
+    .controls { padding: 13px 14px 15px; }
+    .transport { display: flex; align-items: center; justify-content: center; gap: 7px; margin-bottom: 12px; }
+    #playButton { min-width: 92px; }
+    .frame-row, .timeline-row { display: grid; grid-template-columns: minmax(0, 1fr) 116px; gap: 12px; align-items: center; }
+    #frameSlider { width: 100%; height: 18px; appearance: none; background: transparent; padding: 0; border: 0; box-shadow: none; }
+    #frameSlider::-webkit-slider-runnable-track { height: 5px; border-radius: 999px; background: #344555; }
+    #frameSlider::-webkit-slider-thumb { width: 16px; height: 16px; margin-top: -5.5px; appearance: none; border: 2px solid #dff9ef; border-radius: 50%; background: var(--accent); }
+    #frameSlider::-moz-range-track { height: 5px; border: 0; border-radius: 999px; background: #344555; }
+    #frameSlider::-moz-range-progress { height: 5px; border-radius: 999px; background: var(--accent); }
+    #frameSlider::-moz-range-thumb { width: 16px; height: 16px; border: 2px solid #dff9ef; border-radius: 50%; background: var(--accent); }
+    #frameInput { text-align: right; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+    .timeline-track { min-width: 0; padding: 0 8px; }
+    .timeline { height: 64px; position: relative; margin-top: 12px; background: #090d12; border: 1px solid var(--line); border-radius: 7px; overflow: hidden; touch-action: none; }
+    .timeline-segment { position: absolute; height: 24px; top: 5px; min-width: 7px; border-radius: 5px; opacity: .92; cursor: grab; user-select: none; box-shadow: inset 0 0 0 1px #ffffff44; overflow: hidden; }
+    .timeline-segment.row-1 { top: 34px; }
+    .timeline-segment.predicted { background-image: repeating-linear-gradient(135deg, #ffffff18 0 5px, transparent 5px 10px); border: 1px dashed #fff; }
+    .timeline-segment.selected { box-shadow: 0 0 0 2px #fff, 0 0 12px #fff7; z-index: 3; }
+    .timeline-segment.dragging { cursor: grabbing; opacity: 1; z-index: 4; }
+    .timeline-label { position: absolute; inset: 0 9px; display: flex; align-items: center; justify-content: center; color: #071016; font-size: 10px; font-weight: 800; white-space: nowrap; overflow: hidden; text-shadow: 0 1px #ffffff66; pointer-events: none; }
+    .resize-handle { position: absolute; top: 0; bottom: 0; width: 8px; background: #fff9; cursor: ew-resize; z-index: 2; }
+    .resize-handle.start { left: 0; border-radius: 5px 0 0 5px; }
+    .resize-handle.end { right: 0; border-radius: 0 5px 5px 0; }
+    .timeline-cursor { position: absolute; top: 0; bottom: 0; width: 2px; background: #fff; box-shadow: 0 0 5px #fff; pointer-events: none; }
+    .prediction-box { margin: 14px 15px 0; padding: 12px; border: 1px solid #315372; border-radius: 9px; background: #101e2b; }
+    .prediction-head { display: flex; align-items: center; gap: 8px; }
+    .prediction-head strong { flex: 1; }
+    .prediction-head > div { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+    .prediction-settings { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
+    .prediction-settings label { color: var(--muted); font-size: 11px; }
+    .prediction-settings input, .prediction-settings select { width: 100%; margin-top: 4px; }
+    .prediction-settings .model-setting { grid-column: 1 / -1; }
+    .prediction-progress { height: 6px; margin-top: 10px; background: #071018; border-radius: 999px; overflow: hidden; }
+    .prediction-progress i { display: block; height: 100%; width: 0; background: var(--accent-2); transition: width .2s; }
+    .prediction-message { margin-top: 7px; color: var(--muted); font-size: 11px; line-height: 1.4; word-break: break-word; }
+    .training-box { margin: 10px 15px 0; padding: 12px; border: 1px solid #45633d; border-radius: 9px; background: #142116; }
+    .training-settings { display: grid; grid-template-columns: 1fr 72px; gap: 8px; margin-top: 10px; }
+    .training-settings label { color: var(--muted); font-size: 11px; }
+    .training-settings input { width: 100%; margin-top: 4px; }
+    .training-settings .training-complete { grid-column: 1 / -1; display: flex; align-items: center; gap: 7px; color: #c9d9c5; }
+    .training-settings .training-complete input { width: auto; margin: 0; }
+    .source-chip { display: inline-block; border: 1px solid #466176; border-radius: 999px; padding: 2px 7px; font-size: 10px; color: #bcd4e6; }
+    .source-chip.unreviewed { color: #ffe19b; border-color: #80662d; background: #33280e; }
+    .editor { padding: 15px; }
+    .editor-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 11px; }
+    .field label { display: block; color: var(--muted); font-size: 12px; margin: 0 0 6px 2px; }
+    .field input { width: 100%; }
+    .field.full { grid-column: 1 / -1; }
+    .label-grid { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 9px; }
+    .label-option { padding: 6px 8px; font-size: 11px; color: #cbd7df; }
+    .label-option.active { color: #06140f; background: var(--accent); border-color: var(--accent); font-weight: 750; }
+    .marker-button { width: 100%; padding: 11px; }
+    .marker-button.in { border-color: #367c66; }
+    .marker-button.out { border-color: #7c6433; }
+    .editor-actions { display: flex; gap: 8px; margin-top: 13px; }
+    .editor-actions .primary { flex: 1; }
+    .hint { color: var(--muted); font-size: 12px; line-height: 1.65; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
+    kbd { border: 1px solid #4b5b69; border-bottom-width: 2px; border-radius: 4px; padding: 1px 5px; background: #202932; color: #e9f0f4; font-size: 11px; }
+    .warning-box { margin-top: 12px; padding: 10px 11px; border: 1px solid #705b2f; border-radius: 8px; background: #33280e; color: #ffe1a0; font-size: 12px; line-height: 1.45; }
+    .segments-panel { margin-top: 16px; }
+    .segments-toolbar { display: flex; align-items: center; gap: 10px; }
+    .segments-toolbar input { min-width: 190px; }
+    .stats { color: var(--muted); font-size: 12px; margin-left: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th { color: var(--muted); text-align: left; font-weight: 600; background: #0e141b; position: sticky; top: 64px; }
+    th, td { padding: 10px 12px; border-bottom: 1px solid #25313c; }
+    tbody tr { cursor: pointer; }
+    tbody tr:hover { background: #17222c; }
+    tbody tr.selected { background: #19382f; }
+    td.mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+    .label-chip { display: inline-flex; align-items: center; gap: 7px; }
+    .label-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+    .empty { padding: 30px; text-align: center; color: var(--muted); }
+    .toast { position: fixed; right: 22px; bottom: 22px; max-width: 420px; padding: 12px 15px; border: 1px solid var(--line); border-radius: 9px; background: #15202a; box-shadow: 0 10px 35px #0008; z-index: 30; }
+    .toast.error { border-color: #80404a; color: #ffd4d8; }
+    @media (max-width: 1150px) { .workspace { grid-template-columns: 1.45fr .8fr; } }
+  </style>
+</head>
+<body>
+  <header class="app-header">
+    <div id="appBrand" class="brand"><span>Gesture</span> Segment Annotator</div>
+    <div class="video-nav">
+      <button id="previousVideoButton" title="上一视频（Alt+←）">← 上一视频</button>
+      <select id="videoSelect" aria-label="选择视频"></select>
+      <button id="nextVideoButton" title="下一视频（Alt+→）">下一视频 →</button>
+    </div>
+    <div id="annotationProgress" class="save-state">已标注视频 0/0</div>
+    <button id="saveButton">保存 CSV</button>
+    <a class="button-link" href="/api/export.csv" download>下载 CSV</a>
+    <a class="button-link" href="/api/visualization.html" target="_blank" rel="noopener">预览抽样</a>
+    <a class="button-link" href="/api/export-visualization.html" download>导出抽样 HTML</a>
+    <div id="saveState" class="save-state">正在读取项目…</div>
+  </header>
+
+  <main>
+    <section class="workspace">
+      <div class="panel">
+        <div class="panel-title">
+          <span>逐帧预览</span>
+          <span id="videoMeta" class="meta"></span>
+        </div>
+        <div id="viewer" class="viewer">
+          <img id="exactFrame" class="media-active" alt="当前视频帧">
+          <video id="videoPlayer" muted playsinline preload="auto"></video>
+          <div id="frameBadge" class="frame-badge">frame 000001</div>
+          <div class="marker-badges">
+            <span id="inBadge" class="marker-badge in">IN —</span>
+            <span id="outBadge" class="marker-badge out">OUT —</span>
+          </div>
+        </div>
+        <div class="controls">
+          <div class="transport">
+            <button data-step="-10">−10</button>
+            <button data-step="-1">上一帧</button>
+            <button id="playButton" class="primary">▶ 播放</button>
+            <button data-step="1">下一帧</button>
+            <button data-step="10">+10</button>
+            <select id="playbackRate" aria-label="播放速度">
+              <option value="0.25">0.25×</option>
+              <option value="0.5">0.5×</option>
+              <option value="1" selected>1×</option>
+              <option value="1.5">1.5×</option>
+              <option value="2">2×</option>
+            </select>
+          </div>
+          <div class="frame-row">
+            <input id="frameSlider" type="range" min="1" max="1" value="1">
+            <input id="frameInput" type="number" min="1" max="1" value="1" aria-label="当前帧">
+          </div>
+          <div class="timeline-row">
+            <div class="timeline-track">
+              <div id="timeline" class="timeline"><div id="timelineCursor" class="timeline-cursor"></div></div>
+            </div>
+            <div aria-hidden="true"></div>
+          </div>
+        </div>
+      </div>
+
+      <aside class="panel">
+        <div class="panel-title"><span>区间标注</span><span class="meta">首尾帧均包含</span></div>
+        <div id="predictionBox" class="prediction-box">
+          <div class="prediction-head">
+            <strong>模型预标注</strong>
+            <div>
+              <button id="predictButton" class="primary">预测当前视频</button>
+              <button id="predictNextButton">预测下一视频</button>
+            </div>
+          </div>
+          <div class="prediction-settings">
+            <label class="model-setting">预测模型<select id="predictionModel"></select></label>
+            <label>置信度阈值<input id="predictionThreshold" type="number" min="0" max="1" step="0.05" value="0.55"></label>
+            <label>滑窗步长<select id="predictionStride"><option value="1">1 帧（精细）</option><option value="2">2 帧</option><option value="4" selected>4 帧（推荐）</option><option value="8">8 帧（快速）</option></select></label>
+          </div>
+          <div class="prediction-progress"><i id="predictionProgress"></i></div>
+          <div id="predictionMessage" class="prediction-message">正在检查模型…</div>
+        </div>
+        <div id="trainingBox" class="training-box hidden">
+          <div class="prediction-head">
+            <strong>批次自适应训练</strong>
+            <button id="trainButton">训练本批模型</button>
+          </div>
+          <div class="training-settings">
+            <label>新模型名称<input id="trainingModelName" maxlength="80" placeholder="batch-20261114-v1"></label>
+            <label>轮数<input id="trainingEpochs" type="number" min="5" max="10" value="8"></label>
+            <label class="training-complete"><input id="trainingDatasetComplete" type="checkbox">当前视频列表已全部审核；无标签视频可作为 NONE</label>
+          </div>
+          <div class="prediction-progress"><i id="trainingProgress"></i></div>
+          <div id="trainingMessage" class="prediction-message">正在检查训练环境…</div>
+        </div>
+        <div class="editor">
+          <div class="editor-grid">
+            <div class="field">
+              <label>起始帧</label>
+              <button id="setInButton" class="marker-button in">设为 IN（I）</button>
+              <input id="startFrame" type="number" min="1" value="1">
+            </div>
+            <div class="field">
+              <label>结束帧</label>
+              <button id="setOutButton" class="marker-button out">设为 OUT（O）</button>
+              <input id="endFrame" type="number" min="1" value="1">
+            </div>
+            <div class="field full">
+              <label>手势类别（当前 class11 + 项目历史类别，也可自定义）</label>
+              <div id="labelButtons" class="label-grid"></div>
+              <input id="labelInput" list="labelOptions" placeholder="选择上方类别或输入自定义标签" autocomplete="off">
+              <datalist id="labelOptions"></datalist>
+            </div>
+          </div>
+          <div class="editor-actions">
+            <button id="commitButton" class="primary">添加区间（Enter）</button>
+            <button id="addAsNewButton" class="hidden">按当前值新建</button>
+            <button id="cancelEditButton" class="hidden">取消编辑</button>
+          </div>
+          <div id="overlapWarning" class="warning-box hidden"></div>
+          <div class="hint">
+            <div><kbd>Space</kbd> 播放/暂停　<kbd>←</kbd>/<kbd>→</kbd> 前后 1 帧</div>
+            <div>选中标注区间后播放，将在该区间的 OUT 帧自动停止</div>
+            <div>点击进度条或时间轴空白处会退出片段播放，从所点帧继续播放</div>
+            <div><kbd>↑</kbd>/<kbd>↓</kbd> 上一个/下一个标注区间</div>
+            <div><kbd>Shift</kbd> + <kbd>←</kbd>/<kbd>→</kbd> 前后 10 帧</div>
+            <div><kbd>Alt</kbd> + <kbd>←</kbd>/<kbd>→</kbd> 上一个/下一个视频</div>
+            <div><kbd>I</kbd> 起点　<kbd>O</kbd> 终点　<kbd>Enter</kbd> 添加　<kbd>Ctrl+S</kbd> 保存</div>
+            <div><kbd>Delete</kbd>/<kbd>Backspace</kbd> 删除当前选中的区间</div>
+            <div><kbd>Ctrl+Z</kbd> 撤销　<kbd>Ctrl+Y</kbd> 恢复</div>
+            <div>可直接拖动时间轴区间；拖两端调边界，拖中间整体移动。</div>
+          </div>
+        </div>
+      </aside>
+    </section>
+
+    <section class="panel segments-panel">
+      <div class="panel-title">
+        <div class="segments-toolbar">
+          <span>当前视频标注区间</span>
+          <input id="segmentFilter" placeholder="筛选当前视频的标签或帧号">
+        </div>
+        <span id="segmentStats" class="stats"></span>
+      </div>
+      <div id="segmentsTable"></div>
+    </section>
+  </main>
+  <div id="toast" class="toast hidden"></div>
+
+  <script>
+    const state = {
+      videos: [], labels: [], segments: [], currentVideoId: 0, currentFrame: 1,
+      selectedSegmentId: null, playing: false, playbackEndFrame: null,
+      dirty: false, warnings: [],
+      prediction: {enabled: false}, predictionJobs: {}, appliedPredictionJobs: new Set(),
+      training: {enabled: false}, trainingJob: {status: 'idle'},
+      annotationOnly: false,
+      undoStack: [], redoStack: [], historyBusy: false
+    };
+    const $ = (id) => document.getElementById(id);
+    const videoSelect = $('videoSelect');
+    const exactFrame = $('exactFrame');
+    const videoPlayer = $('videoPlayer');
+    const frameSlider = $('frameSlider');
+    const frameInput = $('frameInput');
+    const startFrame = $('startFrame');
+    const endFrame = $('endFrame');
+    const labelInput = $('labelInput');
+    let mediaRequestToken = 0;
+    let playbackFrameCallbackId = null;
+    const predictionPollTimers = new Map();
+
+    function currentVideo() { return state.videos.find(v => v.id === state.currentVideoId); }
+    function reviewedVideoIds() {
+      return new Set(state.segments
+        .filter(segment => segment.reviewed)
+        .map(segment => Number(segment.video_id)));
+    }
+    function renderAnnotationProgress() {
+      const reviewed = reviewedVideoIds();
+      const count = state.videos.reduce(
+        (total, video) => total + (reviewed.has(Number(video.id)) ? 1 : 0), 0);
+      $('annotationProgress').textContent = `已标注视频 ${count}/${state.videos.length}`;
+    }
+    function resumeVideoAfterLastReviewed() {
+      const reviewed = reviewedVideoIds();
+      let lastReviewedIndex = -1;
+      state.videos.forEach((video, index) => {
+        if (reviewed.has(Number(video.id))) lastReviewedIndex = index;
+      });
+      if (lastReviewedIndex < 0) return state.videos[0];
+      return state.videos[Math.min(lastReviewedIndex + 1, state.videos.length - 1)];
+    }
+    function selectedSegment() {
+      return state.segments.find(segment =>
+        segment.id === state.selectedSegmentId
+        && segment.video_id === state.currentVideoId) || null;
+    }
+    function nextVideoAfter(videoId = state.currentVideoId) {
+      const index = state.videos.findIndex(video => video.id === Number(videoId));
+      return index >= 0 && index + 1 < state.videos.length ? state.videos[index + 1] : null;
+    }
+    function clampFrame(value) {
+      const video = currentVideo();
+      return Math.max(1, Math.min(video?.total_frames || 1, Math.round(Number(value) || 1)));
+    }
+    function normalizeLabel(value) { return String(value || '').trim().replace(/\s+/g, '_').toUpperCase(); }
+    function padFrame(value) { return String(value).padStart(6, '0'); }
+    function cloneSegments(segments = state.segments) {
+      return segments.map(item => ({...item}));
+    }
+    function recordHistory(snapshot = state.segments) {
+      state.undoStack.push(cloneSegments(snapshot));
+      if (state.undoStack.length > 100) state.undoStack.shift();
+      state.redoStack = [];
+    }
+    async function restoreHistory(direction) {
+      if (state.historyBusy) return;
+      const source = direction === 'undo' ? state.undoStack : state.redoStack;
+      const destination = direction === 'undo' ? state.redoStack : state.undoStack;
+      if (!source.length) {
+        toast(direction === 'undo' ? '没有可撤销的操作' : '没有可恢复的操作', true);
+        return;
+      }
+      state.historyBusy = true;
+      destination.push(cloneSegments());
+      state.segments = source.pop();
+      state.selectedSegmentId = null;
+      state.dirty = true;
+      clearEditor();
+      renderTimeline(); renderSegments();
+      await saveProject(true);
+      state.historyBusy = false;
+      toast(direction === 'undo' ? '已撤销上一步操作' : '已恢复下一步操作');
+    }
+    function colorForLabel(label) {
+      let hash = 0;
+      for (const char of label) hash = ((hash << 5) - hash + char.charCodeAt(0)) | 0;
+      return `hsl(${Math.abs(hash) % 360} 72% 58%)`;
+    }
+    function escapeHtml(value) {
+      return String(value).replace(/[&<>'"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;',"'":'&#39;','"':'&quot;'}[c]));
+    }
+    function toast(message, error = false) {
+      const node = $('toast');
+      node.textContent = message;
+      node.className = `toast${error ? ' error' : ''}`;
+      clearTimeout(toast.timer);
+      toast.timer = setTimeout(() => node.classList.add('hidden'), 3200);
+    }
+    function setSaveState(message, kind = '') {
+      const node = $('saveState');
+      node.textContent = message;
+      node.className = `save-state ${kind}`;
+    }
+
+    async function bootstrap() {
+      try {
+        const response = await fetch('/api/bootstrap');
+        if (!response.ok) throw new Error((await response.json()).error || response.statusText);
+        const payload = await response.json();
+        state.videos = payload.videos;
+        state.labels = payload.labels;
+        state.segments = payload.segments;
+        state.currentVideoId = resumeVideoAfterLastReviewed().id;
+        state.csvPath = payload.csv_path;
+        state.projectPath = payload.project_path;
+        state.annotationOnly = Boolean(payload.annotation_only);
+        state.prediction = payload.prediction || {enabled: false};
+        state.predictionJobs = payload.prediction_jobs || {};
+        state.training = payload.training || {enabled: false};
+        state.trainingJob = payload.training_job || {status: 'idle'};
+        $('predictionBox').classList.toggle('hidden', state.annotationOnly);
+        $('trainingBox').classList.add('hidden');
+        if (state.annotationOnly) {
+          $('appBrand').innerHTML = '<span>Gesture</span> 离线视频标注';
+          document.title = 'Gesture 离线视频标注';
+        }
+        const defaults = state.prediction.defaults || {};
+        renderPredictionModelOptions();
+        $('predictionThreshold').value = defaults.threshold ?? 0.55;
+        $('predictionStride').value = String(defaults.stride ?? 4);
+        const today = new Date();
+        const dateStamp = [today.getFullYear(), today.getMonth() + 1, today.getDate()]
+          .map((value, index) => index ? String(value).padStart(2, '0') : String(value)).join('');
+        $('trainingModelName').value = `batch-${dateStamp}-v1`;
+        $('trainingEpochs').value = String(state.training.defaults?.epochs ?? 8);
+        renderVideoOptions();
+        renderLabelOptions();
+        switchVideo(state.currentVideoId);
+        renderSegments();
+        renderPredictionStatus(state.predictionJobs[String(state.currentVideoId)]);
+        renderTrainingStatus(state.trainingJob);
+        Object.entries(state.predictionJobs)
+          .filter(([, job]) => job?.status === 'running')
+          .forEach(([videoId]) => pollPrediction(Number(videoId)));
+        if (state.trainingJob.status === 'running') pollTraining();
+        setSaveState(`${state.segments.length} 段 · ${state.csvPath}`, 'ok');
+      } catch (error) {
+        setSaveState(error.message, 'error');
+        toast(error.message, true);
+      }
+    }
+
+    function renderVideoOptions() {
+      videoSelect.innerHTML = state.videos.map(video =>
+        `<option value="${video.id}">${escapeHtml(video.relative_path)}</option>`).join('');
+    }
+    function renderPredictionModelOptions() {
+      const models = state.prediction.models || [{
+        name: state.prediction.model || 'default',
+        enabled: Boolean(state.prediction.enabled),
+        default: true
+      }];
+      const saved = localStorage.getItem('gestureAnnotatorPredictionModel');
+      const selected = models.find(item => item.enabled && item.name === saved)
+        || models.find(item => item.enabled && item.default)
+        || models.find(item => item.enabled)
+        || models[0];
+      $('predictionModel').innerHTML = models.map(item =>
+        `<option value="${escapeHtml(item.name)}" ${item.enabled ? '' : 'disabled'}>${escapeHtml(item.name)}${item.default ? '（通用基线）' : ''}${item.localization_mode === 'center_anchor' ? '（中心帧定位）' : ''}${item.enabled ? '' : '（不可用）'}</option>`
+      ).join('');
+      if (selected) $('predictionModel').value = selected.name;
+    }
+    function updateVideoNavigation() {
+      const index = state.videos.findIndex(video => video.id === state.currentVideoId);
+      $('previousVideoButton').disabled = index <= 0;
+      $('nextVideoButton').disabled = index < 0 || index >= state.videos.length - 1;
+    }
+    function stepVideo(delta) {
+      const index = state.videos.findIndex(video => video.id === state.currentVideoId);
+      const nextIndex = index + delta;
+      if (nextIndex < 0 || nextIndex >= state.videos.length) return;
+      switchVideo(state.videos[nextIndex].id);
+    }
+    function renderLabelOptions() {
+      $('labelOptions').innerHTML = state.labels.map(label =>
+        `<option value="${escapeHtml(label)}"></option>`).join('');
+      if (!labelInput.value) labelInput.value = state.labels.includes('GUN') ? 'GUN' : (state.labels[0] || '');
+      $('labelButtons').innerHTML = state.labels.map(label =>
+        `<button type="button" class="label-option" data-label="${escapeHtml(label)}">${escapeHtml(label)}</button>`).join('');
+      document.querySelectorAll('[data-label]').forEach(button => button.addEventListener('click', () => {
+        labelInput.value = button.dataset.label;
+        updateLabelButtons();
+        button.blur();
+      }));
+      updateLabelButtons();
+    }
+    function updateLabelButtons() {
+      const selected = normalizeLabel(labelInput.value);
+      document.querySelectorAll('[data-label]').forEach(button =>
+        button.classList.toggle('active', button.dataset.label === selected));
+    }
+    function switchVideo(videoId, keepFrame = false) {
+      pausePlayback(false);
+      state.currentVideoId = Number(videoId);
+      const video = currentVideo();
+      videoSelect.value = String(video.id);
+      updateVideoNavigation();
+      frameSlider.max = video.total_frames;
+      frameInput.max = video.total_frames;
+      startFrame.max = video.total_frames;
+      endFrame.max = video.total_frames;
+      videoPlayer.src = `/api/video-compatible/${video.id}`;
+      videoPlayer.load();
+      videoPlayer.playbackRate = Number($('playbackRate').value);
+      $('videoMeta').textContent = `${video.width}×${video.height} · ${video.fps.toFixed(3)} fps · ${video.total_frames} 帧`;
+      setFrame(keepFrame ? state.currentFrame : 1);
+      clearEditor();
+      renderTimeline();
+      renderSegments();
+      renderPredictionStatus(state.predictionJobs[String(state.currentVideoId)]);
+      if (state.predictionJobs[String(state.currentVideoId)]?.status === 'running') pollPrediction();
+    }
+    function setFrame(frame, exact = true) {
+      state.currentFrame = clampFrame(frame);
+      frameSlider.value = state.currentFrame;
+      frameInput.value = state.currentFrame;
+      $('frameBadge').textContent = `frame ${padFrame(state.currentFrame)}`;
+      updateTimelineCursor();
+      if (exact) showExactFrame(state.currentVideoId, state.currentFrame);
+    }
+    function seekFreely(frame) {
+      pausePlayback(false);
+      setFrame(frame);
+      state.playbackEndFrame = null;
+      if (state.selectedSegmentId !== null) {
+        clearEditor();
+        renderTimeline();
+      }
+    }
+    function stepFrame(delta) { pausePlayback(false); setFrame(state.currentFrame + delta); }
+    function videoMediaErrorMessage() {
+      const error = videoPlayer.error;
+      if (!error) return '视频加载失败';
+      const messages = {
+        1: '视频加载被浏览器中止',
+        2: '视频网络读取失败',
+        3: '浏览器无法解码该视频',
+        4: '浏览器不支持该视频格式'
+      };
+      return `${messages[error.code] || '视频加载失败'}（媒体错误 ${error.code}）`;
+    }
+    function waitForVideoMetadata(timeoutMs) {
+      if (videoPlayer.readyState >= 1) return Promise.resolve();
+      return new Promise((resolve, reject) => {
+        let timeout;
+        const cleanup = () => {
+          clearTimeout(timeout);
+          videoPlayer.removeEventListener('loadedmetadata', onLoaded);
+          videoPlayer.removeEventListener('error', onError);
+        };
+        const onLoaded = () => {
+          cleanup();
+          resolve();
+        };
+        const onError = () => {
+          cleanup();
+          reject(new Error(videoMediaErrorMessage()));
+        };
+        videoPlayer.addEventListener('loadedmetadata', onLoaded);
+        videoPlayer.addEventListener('error', onError);
+        timeout = setTimeout(() => {
+          cleanup();
+          reject(new Error(`等待视频元数据超过 ${timeoutMs / 1000} 秒`));
+        }, timeoutMs);
+      });
+    }
+    async function ensureVideoMetadata() {
+      try {
+        await waitForVideoMetadata(6000);
+      } catch (error) {
+        if (videoPlayer.error) throw error;
+        videoPlayer.load();
+        await waitForVideoMetadata(12000);
+      }
+    }
+    function showExactFrame(videoId, frame) {
+      const token = ++mediaRequestToken;
+      const source = `/api/frame?video_id=${videoId}&frame=${frame}`;
+      const preloader = new Image();
+      preloader.onload = () => {
+        if (token !== mediaRequestToken || videoId !== state.currentVideoId || frame !== state.currentFrame) return;
+        exactFrame.src = source;
+        exactFrame.classList.add('media-active');
+        videoPlayer.classList.remove('media-active');
+      };
+      preloader.onerror = () => {
+        if (token === mediaRequestToken) toast(`无法读取 frame ${frame}`, true);
+      };
+      preloader.src = source;
+    }
+    async function togglePlayback() {
+      if (state.playing) { pausePlayback(); return; }
+      const video = currentVideo();
+      const segment = selectedSegment();
+      if (segment && (state.currentFrame < segment.start_frame
+          || state.currentFrame >= segment.end_frame)) {
+        setFrame(segment.start_frame);
+      }
+      state.playbackEndFrame = segment?.end_frame ?? null;
+      const token = ++mediaRequestToken;
+      state.playing = true;
+      $('playButton').textContent = '❚❚ 暂停';
+      try {
+        await ensureVideoMetadata();
+        if (token !== mediaRequestToken || !state.playing) return;
+        videoPlayer.currentTime = Math.max(0, (state.currentFrame - 1) / video.fps);
+        videoPlayer.playbackRate = Number($('playbackRate').value);
+        await videoPlayer.play();
+        if (token !== mediaRequestToken || !state.playing) return;
+        videoPlayer.classList.add('media-active');
+        exactFrame.classList.remove('media-active');
+        startPlaybackFrameMonitor();
+      } catch (error) {
+        cancelPlaybackFrameMonitor();
+        state.playing = false;
+        state.playbackEndFrame = null;
+        $('playButton').textContent = '▶ 播放';
+        setFrame(state.currentFrame);
+        toast(`无法播放视频：${error.message}`, true);
+      }
+    }
+    function cancelPlaybackFrameMonitor() {
+      if (playbackFrameCallbackId !== null
+          && typeof videoPlayer.cancelVideoFrameCallback === 'function') {
+        videoPlayer.cancelVideoFrameCallback(playbackFrameCallbackId);
+      }
+      playbackFrameCallbackId = null;
+    }
+    function stopPlaybackAtFrame(frame) {
+      if (!state.playing) return;
+      cancelPlaybackFrameMonitor();
+      videoPlayer.pause();
+      state.playing = false;
+      state.playbackEndFrame = null;
+      $('playButton').textContent = '▶ 播放';
+      setFrame(frame);
+    }
+    function reachedPlaybackBoundary(mediaTime = videoPlayer.currentTime) {
+      const endFrame = state.playbackEndFrame;
+      const video = currentVideo();
+      if (!state.playing || endFrame === null || !video) return false;
+      if (mediaTime + 1e-4 < endFrame / video.fps) return false;
+      stopPlaybackAtFrame(endFrame);
+      return true;
+    }
+    function startPlaybackFrameMonitor() {
+      cancelPlaybackFrameMonitor();
+      if (typeof videoPlayer.requestVideoFrameCallback !== 'function') return;
+      const monitor = (_now, metadata) => {
+        playbackFrameCallbackId = null;
+        if (!state.playing || reachedPlaybackBoundary(metadata.mediaTime)) return;
+        playbackFrameCallbackId = videoPlayer.requestVideoFrameCallback(monitor);
+      };
+      playbackFrameCallbackId = videoPlayer.requestVideoFrameCallback(monitor);
+    }
+    function pausePlayback(renderExact = true) {
+      cancelPlaybackFrameMonitor();
+      if (state.playing && currentVideo()) {
+        state.currentFrame = clampFrame(Math.floor(videoPlayer.currentTime * currentVideo().fps + 1e-6) + 1);
+      }
+      videoPlayer.pause();
+      state.playing = false;
+      state.playbackEndFrame = null;
+      $('playButton').textContent = '▶ 播放';
+      if (renderExact && currentVideo()) {
+        setFrame(state.currentFrame);
+      } else {
+        mediaRequestToken += 1;
+        exactFrame.classList.add('media-active');
+        videoPlayer.classList.remove('media-active');
+      }
+    }
+
+    function setMarker(kind) {
+      if (kind === 'in') startFrame.value = state.currentFrame;
+      else endFrame.value = state.currentFrame;
+      renderMarkerBadges();
+      toast(`已设置 ${kind === 'in' ? 'IN' : 'OUT'}：第 ${state.currentFrame} 帧`);
+    }
+    function renderMarkerBadges() {
+      $('inBadge').textContent = `IN ${startFrame.value || '—'}`;
+      $('outBadge').textContent = `OUT ${endFrame.value || '—'}`;
+    }
+    function clearEditor() {
+      state.selectedSegmentId = null;
+      startFrame.value = state.currentFrame;
+      endFrame.value = state.currentFrame;
+      $('commitButton').textContent = '添加区间（Enter）';
+      $('addAsNewButton').classList.add('hidden');
+      $('cancelEditButton').classList.add('hidden');
+      renderMarkerBadges();
+      renderSegments();
+    }
+    function editSegment(id) {
+      const segment = state.segments.find(item => item.id === id);
+      if (!segment) return;
+      if (segment.video_id !== state.currentVideoId) switchVideo(segment.video_id);
+      state.selectedSegmentId = id;
+      startFrame.value = segment.start_frame;
+      endFrame.value = segment.end_frame;
+      labelInput.value = segment.label;
+      updateLabelButtons();
+      $('commitButton').textContent = '更新区间（Enter）';
+      $('addAsNewButton').classList.remove('hidden');
+      $('cancelEditButton').classList.remove('hidden');
+      setFrame(segment.start_frame);
+      renderMarkerBadges();
+      renderSegments();
+    }
+    function stepSegment(delta) {
+      const segments = state.segments
+        .filter(item => item.video_id === state.currentVideoId)
+        .slice()
+        .sort((a, b) => a.start_frame - b.start_frame
+          || a.end_frame - b.end_frame || a.label.localeCompare(b.label));
+      if (!segments.length) {
+        toast('当前视频还没有标注区间', true);
+        return;
+      }
+      const currentIndex = segments.findIndex(item => item.id === state.selectedSegmentId);
+      const nextIndex = currentIndex < 0
+        ? (delta > 0 ? 0 : segments.length - 1)
+        : (currentIndex + delta + segments.length) % segments.length;
+      editSegment(segments[nextIndex].id);
+    }
+    async function commitSegment(forceNew = false) {
+      const video = currentVideo();
+      const start = Number(startFrame.value);
+      const end = Number(endFrame.value);
+      const label = normalizeLabel(labelInput.value);
+      if (!Number.isInteger(start) || !Number.isInteger(end) || start < 1 || end < start || end > video.total_frames) {
+        toast(`帧区间必须位于 1-${video.total_frames}，且结束帧不小于起始帧`, true); return;
+      }
+      if (!/^[A-Z][A-Z0-9_]*$/.test(label)) {
+        toast('标签只能包含大写字母、数字和下划线，并以字母开头', true); return;
+      }
+      recordHistory();
+      if (!state.labels.includes(label)) { state.labels.push(label); renderLabelOptions(); }
+      if (state.selectedSegmentId && !forceNew) {
+        const index = state.segments.findIndex(item => item.id === state.selectedSegmentId);
+        const original = state.segments[index];
+        state.segments[index] = {
+          ...original, start_frame: start, end_frame: end, label, reviewed: true,
+          source: original.source?.startsWith('model') ? 'model_edited' : (original.source || 'manual')
+        };
+      } else {
+        state.segments.push({
+          id: `segment-${Date.now()}-${Math.random().toString(16).slice(2)}`,
+          video_id: video.id, video_name: video.name,
+          start_frame: start, end_frame: end, label, source: 'manual', reviewed: true
+        });
+      }
+      state.dirty = true;
+      clearEditor();
+      renderTimeline();
+      await saveProject(true);
+    }
+    async function deleteSegment(id) {
+      const removed = state.segments.find(item => item.id === id);
+      if (!removed) return;
+      recordHistory();
+      state.segments = state.segments.filter(item => item.id !== id);
+      if (state.selectedSegmentId === id) clearEditor();
+      state.dirty = true;
+      renderTimeline(); renderSegments();
+      await saveProject(true);
+      toast(`已删除 ${removed.start_frame}-${removed.end_frame} ${removed.label}`);
+    }
+    function clientOverlapWarnings() {
+      const items = state.segments.filter(item => item.video_id === state.currentVideoId)
+        .slice().sort((a, b) => a.start_frame - b.start_frame || a.end_frame - b.end_frame);
+      const messages = [];
+      for (let i = 0; i < items.length; i++) {
+        for (let j = i + 1; j < items.length && items[j].start_frame <= items[i].end_frame; j++) {
+          messages.push(`${items[i].start_frame}-${items[i].end_frame} ${items[i].label} ↔ ${items[j].start_frame}-${items[j].end_frame} ${items[j].label}`);
+        }
+      }
+      return messages;
+    }
+    function renderOverlapWarning() {
+      const warnings = clientOverlapWarnings();
+      const box = $('overlapWarning');
+      if (!warnings.length) { box.classList.add('hidden'); return; }
+      box.innerHTML = `<strong>检测到 ${warnings.length} 处重叠</strong><br>${warnings.map(escapeHtml).join('<br>')}`;
+      box.classList.remove('hidden');
+    }
+    function formatBytes(value) {
+      const bytes = Number(value || 0);
+      if (bytes >= 1024 ** 3) return `${(bytes / 1024 ** 3).toFixed(2)} GiB`;
+      if (bytes >= 1024 ** 2) return `${(bytes / 1024 ** 2).toFixed(1)} MiB`;
+      return `${Math.round(bytes / 1024)} KiB`;
+    }
+    function trainingOptions() {
+      return {
+        epochs: Number($('trainingEpochs').value || 8),
+        include_unlabeled_videos: $('trainingDatasetComplete').checked
+      };
+    }
+    function renderTrainingStatus(job = state.trainingJob) {
+      const enabled = Boolean(state.training?.enabled);
+      const running = job?.status === 'running';
+      $('trainButton').disabled = !enabled || running;
+      $('trainingModelName').disabled = !enabled || running;
+      $('trainingEpochs').disabled = !enabled || running;
+      $('trainingDatasetComplete').disabled = !enabled || running;
+      $('trainingProgress').style.width = `${Math.round(Number(job?.progress || 0) * 100)}%`;
+      if (!enabled) {
+        const missing = state.training?.unavailable_paths || [];
+        $('trainingMessage').textContent = missing.length
+          ? `训练不可用，缺少或不可写：${missing.join('；')}`
+          : '训练功能未启用；启动服务时需要显式配置持久化训练目录。';
+        return;
+      }
+      $('trainingMessage').textContent = job?.message ||
+        `基于 ${state.training.base_model} 微调；启动前会检查样本、磁盘和输出路径。`;
+    }
+    async function startBatchTraining() {
+      if (!state.training?.enabled) return;
+      if (!await saveProject(true)) return;
+      const options = trainingOptions();
+      try {
+        let response = await fetch('/api/training/preflight', {
+          method: 'POST', headers: {'Content-Type':'application/json'},
+          body: JSON.stringify(options)
+        });
+        const report = await response.json();
+        if (!response.ok || !report.ok) throw new Error(report.error || response.statusText);
+        const labelCounts = Object.entries(report.label_counts || {})
+          .map(([label, count]) => `${label}=${count}`).join('，');
+        const confirmed = window.confirm(
+          `确认启动本批模型训练？\n\n` +
+          `训练数据：仅当前批次（不加载历史数据）\n` +
+          `标注区间：${report.reviewed_intervals}\n` +
+          `视频划分：训练 ${report.train_videos}，验证 ${report.val_videos}\n` +
+          `整段 NONE 视频：${report.unlabeled_negative_videos || 0}\n` +
+          `窗口：训练 ${report.train_windows}，验证 ${report.val_windows}\n` +
+          `正样本：${report.positive_windows}（${labelCounts}）\n` +
+          `NONE 负样本：${report.negative_windows}\n` +
+          `边界硬负样本：${report.boundary_hard_negative_windows || 0}\n` +
+          `短片段保底窗口：${report.ensured_positive_windows || 0}\n` +
+          `训练轮数：${report.epochs}\n` +
+          `预计最大新增：${formatBytes(report.estimated_output_bytes)}\n` +
+          `磁盘可用：${formatBytes(report.disk_free_bytes)}\n` +
+          `输出目录：${report.output_root}\n\n` +
+          `训练期间模型预测按钮将暂停使用。`
+        );
+        if (!confirmed) return;
+        const modelName = $('trainingModelName').value.trim();
+        response = await fetch('/api/train', {
+          method: 'POST', headers: {'Content-Type':'application/json'},
+          body: JSON.stringify({...options, model_name: modelName,
+            confirmation_token: report.confirmation_token})
+        });
+        const job = await response.json();
+        if (!response.ok || !job.ok) throw new Error(job.error || response.statusText);
+        state.trainingJob = job;
+        renderTrainingStatus(job);
+        renderPredictionStatus(state.predictionJobs[String(state.currentVideoId)]);
+        pollTraining();
+        toast(`训练任务已启动：${job.model_name}`);
+      } catch (error) {
+        toast(`启动训练失败：${error.message}`, true);
+        renderTrainingStatus({status:'error', message:error.message, progress:1});
+      }
+    }
+    async function pollTraining() {
+      try {
+        const response = await fetch('/api/training');
+        const job = await response.json();
+        if (!response.ok || !job.ok) throw new Error(job.error || response.statusText);
+        state.trainingJob = job;
+        renderTrainingStatus(job);
+        renderPredictionStatus(state.predictionJobs[String(state.currentVideoId)]);
+        if (job.status === 'running') {
+          setTimeout(pollTraining, 1500);
+        } else if (job.status === 'complete') {
+          const bootstrapResponse = await fetch('/api/bootstrap');
+          const payload = await bootstrapResponse.json();
+          state.prediction = payload.prediction;
+          renderPredictionModelOptions();
+          if (job.model_name) {
+            $('predictionModel').value = job.model_name;
+            localStorage.setItem('gestureAnnotatorPredictionModel', job.model_name);
+          }
+          renderPredictionStatus(state.predictionJobs[String(state.currentVideoId)]);
+          toast(`新模型已可选择：${job.model_name}`);
+        } else if (job.status === 'error') {
+          toast(`训练失败：${job.message}`, true);
+        }
+      } catch (error) {
+        toast(`读取训练进度失败：${error.message}`, true);
+        setTimeout(pollTraining, 3000);
+      }
+    }
+    function renderPredictionStatus(job = null) {
+      const enabled = Boolean(state.prediction?.enabled);
+      const button = $('predictButton');
+      const nextButton = $('predictNextButton');
+      const runningJob = Object.values(state.predictionJobs)
+        .find(item => item?.status === 'running');
+      const nextVideo = nextVideoAfter();
+      const nextJob = nextVideo ? state.predictionJobs[String(nextVideo.id)] : null;
+      const trainingRunning = state.trainingJob?.status === 'running';
+      button.disabled = !enabled || Boolean(runningJob) || trainingRunning;
+      nextButton.disabled = !enabled || !nextVideo || Boolean(runningJob) || trainingRunning;
+      $('predictionThreshold').disabled = !enabled || Boolean(runningJob) || trainingRunning;
+      $('predictionStride').disabled = !enabled || Boolean(runningJob) || trainingRunning;
+      $('predictionModel').disabled = !enabled || Boolean(runningJob) || trainingRunning;
+      if (!nextVideo) nextButton.textContent = '已是最后视频';
+      else if (nextJob?.status === 'running') {
+        nextButton.textContent = `下一视频预测中 ${Math.round(Number(nextJob.progress || 0) * 100)}%`;
+      } else if (nextJob?.status === 'complete') nextButton.textContent = '重新预测下一视频';
+      else nextButton.textContent = '预测下一视频';
+      const progress = Math.round(Number(job?.progress || 0) * 100);
+      $('predictionProgress').style.width = `${progress}%`;
+      if (!enabled) {
+        const missing = state.prediction?.unavailable_paths || [];
+        $('predictionMessage').textContent = missing.length
+          ? `模型不可用，缺少：${missing.join('；')}` : '模型预测已禁用';
+        return;
+      }
+      const selectedModel = $('predictionModel').value || state.prediction.model;
+      $('predictionMessage').textContent = job?.message ||
+        `使用 ${selectedModel}；首次运行会提取关键点，之后复用缓存。`;
+    }
+    async function startPrediction(video, background = false) {
+      if (!video || !state.prediction?.enabled) return;
+      try {
+        const response = await fetch('/api/predict', {
+          method: 'POST', headers: {'Content-Type':'application/json'},
+          body: JSON.stringify({
+            video_id: video.id,
+            model: $('predictionModel').value,
+            threshold: Number($('predictionThreshold').value),
+            stride: Number($('predictionStride').value),
+            merge_gap: 3,
+            min_frames: 4
+          })
+        });
+        const payload = await response.json();
+        if (!response.ok || !payload.ok) throw new Error(payload.error || response.statusText);
+        state.predictionJobs[String(video.id)] = payload;
+        renderPredictionStatus(state.predictionJobs[String(state.currentVideoId)]);
+        if (background) toast(`已在后台预测下一视频：${video.name}`);
+        pollPrediction(video.id);
+      } catch (error) {
+        toast(`模型预测启动失败：${error.message}`, true);
+        renderPredictionStatus(state.predictionJobs[String(state.currentVideoId)]);
+      }
+    }
+    function runPrediction() { return startPrediction(currentVideo(), false); }
+    function runNextPrediction() {
+      const video = nextVideoAfter();
+      if (!video) { toast('当前已经是最后一个视频', true); return; }
+      return startPrediction(video, true);
+    }
+    async function pollPrediction(videoId = state.currentVideoId) {
+      videoId = Number(videoId);
+      clearTimeout(predictionPollTimers.get(videoId));
+      try {
+        const response = await fetch(`/api/prediction?video_id=${videoId}`);
+        const payload = await response.json();
+        if (!response.ok || !payload.ok) throw new Error(payload.error || response.statusText);
+        state.predictionJobs[String(videoId)] = payload;
+        renderPredictionStatus(state.predictionJobs[String(state.currentVideoId)]);
+        if (payload.status === 'running') {
+          predictionPollTimers.set(videoId, setTimeout(() => pollPrediction(videoId), 750));
+        } else if (payload.status === 'complete' && !state.appliedPredictionJobs.has(payload.job_id)) {
+          state.appliedPredictionJobs.add(payload.job_id);
+          await applyPredictions(videoId, payload.result);
+          const completedVideo = state.videos.find(item => item.id === videoId);
+          if (videoId !== state.currentVideoId) {
+            toast(`下一视频 ${completedVideo?.name || videoId} 预测完成：${payload.result?.segments?.length || 0} 个候选区间`);
+          }
+          renderPredictionStatus(state.predictionJobs[String(state.currentVideoId)]);
+        } else if (payload.status === 'error') {
+          toast(`模型预测失败：${payload.message}`, true);
+        }
+      } catch (error) {
+        if (videoId === state.currentVideoId) {
+          renderPredictionStatus({status:'error', message:error.message});
+        }
+        toast(`读取预测进度失败：${error.message}`, true);
+      }
+    }
+    async function applyPredictions(videoId, result) {
+      const video = state.videos.find(item => item.id === Number(videoId));
+      if (!video || !result) return;
+      const beforeSegments = cloneSegments();
+      state.segments = state.segments.filter(item => !(
+        item.video_id === video.id && item.source === 'model' && !item.reviewed));
+      const exact = new Set(state.segments.map(item =>
+        `${item.video_id}:${item.start_frame}:${item.end_frame}:${item.label}`));
+      let added = 0;
+      for (const candidate of result.segments || []) {
+        const key = `${video.id}:${candidate.start_frame}:${candidate.end_frame}:${candidate.label}`;
+        if (exact.has(key)) continue;
+        exact.add(key);
+        state.segments.push({
+          id: `prediction-${Date.now()}-${added}-${Math.random().toString(16).slice(2)}`,
+          video_id: video.id,
+          video_name: video.name,
+          start_frame: candidate.start_frame,
+          end_frame: candidate.end_frame,
+          label: candidate.label,
+          confidence: candidate.confidence,
+          model: result.model,
+          source: 'model',
+          reviewed: false
+        });
+        added += 1;
+      }
+      if (JSON.stringify(beforeSegments) !== JSON.stringify(state.segments)) {
+        recordHistory(beforeSegments);
+      }
+      state.dirty = true;
+      renderTimeline(); renderSegments();
+      await saveProject(true);
+      toast(`已加入 ${added} 个模型候选；可拖动区间或两端调整边界`);
+    }
+    async function confirmSegment(id) {
+      const segment = state.segments.find(item => item.id === id);
+      if (!segment) return;
+      recordHistory();
+      segment.reviewed = true;
+      if (segment.source === 'model') segment.source = 'model_reviewed';
+      state.dirty = true;
+      renderTimeline(); renderSegments();
+      await saveProject(true);
+    }
+    function positionTimelineSegment(node, segment) {
+      const total = currentVideo()?.total_frames || 1;
+      const denominator = Math.max(1, total - 1);
+      const left = ((segment.start_frame - 1) / denominator) * 100;
+      const right = ((segment.end_frame - 1) / denominator) * 100;
+      node.style.left = `${left}%`;
+      node.style.width = `${Math.max(.15, right - left)}%`;
+      node.title = `${segment.label} ${segment.start_frame}-${segment.end_frame}`;
+      const label = node.querySelector('.timeline-label');
+      if (label) label.textContent = `${segment.label} ${segment.start_frame}-${segment.end_frame}`;
+    }
+    function beginTimelineDrag(event, segment, node) {
+      event.preventDefault();
+      event.stopPropagation();
+      pausePlayback(false);
+      const timeline = $('timeline');
+      const rect = timeline.getBoundingClientRect();
+      const total = currentVideo().total_frames;
+      const mode = event.target.dataset.handle || 'move';
+      const originalStart = segment.start_frame;
+      const originalEnd = segment.end_frame;
+      const beforeSegments = cloneSegments();
+      const pointerStart = Math.max(1, Math.min(total,
+        Math.round(((event.clientX - rect.left) / Math.max(1, rect.width)) * Math.max(1, total - 1)) + 1));
+      let moved = false;
+      node.classList.add('dragging');
+      node.setPointerCapture(event.pointerId);
+      const onMove = moveEvent => {
+        const pointer = Math.max(1, Math.min(total,
+          Math.round(((moveEvent.clientX - rect.left) / Math.max(1, rect.width)) * Math.max(1, total - 1)) + 1));
+        if (mode === 'start') segment.start_frame = Math.min(pointer, segment.end_frame);
+        else if (mode === 'end') segment.end_frame = Math.max(pointer, segment.start_frame);
+        else {
+          const length = originalEnd - originalStart;
+          const delta = pointer - pointerStart;
+          const nextStart = Math.max(1, Math.min(total - length, originalStart + delta));
+          segment.start_frame = nextStart;
+          segment.end_frame = nextStart + length;
+        }
+        moved = moved || segment.start_frame !== originalStart || segment.end_frame !== originalEnd;
+        positionTimelineSegment(node, segment);
+        startFrame.value = segment.start_frame;
+        endFrame.value = segment.end_frame;
+        renderMarkerBadges();
+      };
+      const onUp = async () => {
+        node.removeEventListener('pointermove', onMove);
+        node.removeEventListener('pointerup', onUp);
+        node.removeEventListener('pointercancel', onUp);
+        node.classList.remove('dragging');
+        if (!moved) { editSegment(segment.id); return; }
+        recordHistory(beforeSegments);
+        segment.reviewed = true;
+        if (segment.source?.startsWith('model')) segment.source = 'model_edited';
+        state.selectedSegmentId = segment.id;
+        state.dirty = true;
+        setFrame(segment.start_frame);
+        renderTimeline(); renderSegments();
+        await saveProject(true);
+      };
+      node.addEventListener('pointermove', onMove);
+      node.addEventListener('pointerup', onUp);
+      node.addEventListener('pointercancel', onUp);
+    }
+    function renderTimeline() {
+      const timeline = $('timeline');
+      timeline.querySelectorAll('.timeline-segment').forEach(node => node.remove());
+      state.segments.filter(item => item.video_id === state.currentVideoId).forEach((segment, index) => {
+        const node = document.createElement('div');
+        node.className = `timeline-segment row-${index % 2}${segment.source === 'model' && !segment.reviewed ? ' predicted' : ''}${segment.id === state.selectedSegmentId ? ' selected' : ''}`;
+        node.style.background = colorForLabel(segment.label);
+        node.innerHTML = '<i class="resize-handle start" data-handle="start"></i><span class="timeline-label"></span><i class="resize-handle end" data-handle="end"></i>';
+        positionTimelineSegment(node, segment);
+        node.addEventListener('pointerdown', event => beginTimelineDrag(event, segment, node));
+        timeline.insertBefore(node, $('timelineCursor'));
+      });
+      updateTimelineCursor(); renderOverlapWarning();
+    }
+    function updateTimelineCursor() {
+      const total = currentVideo()?.total_frames || 1;
+      $('timelineCursor').style.left = `${((state.currentFrame - 1) / Math.max(1, total - 1)) * 100}%`;
+    }
+    function renderSegments() {
+      renderAnnotationProgress();
+      const filter = $('segmentFilter').value.trim().toLowerCase();
+      const current = state.segments
+        .filter(item => item.video_id === state.currentVideoId)
+        .sort((a, b) => a.start_frame - b.start_frame || a.end_frame - b.end_frame);
+      const visible = current.filter(item => {
+        const haystack = `${item.label} ${item.start_frame} ${item.end_frame}`.toLowerCase();
+        return !filter || haystack.includes(filter);
+      });
+      $('segmentStats').textContent = `当前视频 ${current.length} 段`;
+      if (!visible.length) {
+        $('segmentsTable').innerHTML = `<div class="empty">${filter ? '当前视频没有符合筛选条件的区间' : '当前视频还没有标注区间'}</div>`;
+        renderOverlapWarning(); return;
+      }
+      $('segmentsTable').innerHTML = `<table><thead><tr>
+        <th>视频</th><th>起始帧</th><th>结束帧</th><th>帧数</th><th>标签</th><th>来源</th><th></th>
+      </tr></thead><tbody>${visible.map(item => `<tr data-id="${escapeHtml(item.id)}" class="${item.id === state.selectedSegmentId ? 'selected' : ''}">
+        <td>${escapeHtml(item.video_name)}</td>
+        <td class="mono">${item.start_frame}</td><td class="mono">${item.end_frame}</td>
+        <td class="mono">${item.end_frame - item.start_frame + 1}</td>
+        <td><span class="label-chip"><i class="label-dot" style="background:${colorForLabel(item.label)}"></i>${escapeHtml(item.label)}</span></td>
+        <td><span class="source-chip ${!item.reviewed ? 'unreviewed' : ''}">${!item.reviewed ? `模型待审 ${item.confidence == null ? '' : Math.round(item.confidence * 100) + '%'}` : (item.source?.startsWith('model') ? '模型已审' : '人工')}</span></td>
+        <td>${!item.reviewed ? `<button data-confirm="${escapeHtml(item.id)}">确认</button>` : ''} <button class="danger delete-button" data-delete="${escapeHtml(item.id)}">删除</button></td>
+      </tr>`).join('')}</tbody></table>`;
+      document.querySelectorAll('tbody tr[data-id]').forEach(row => row.addEventListener('click', () => editSegment(row.dataset.id)));
+      document.querySelectorAll('[data-delete]').forEach(button => button.addEventListener('click', event => {
+        event.stopPropagation(); deleteSegment(button.dataset.delete);
+      }));
+      document.querySelectorAll('[data-confirm]').forEach(button => button.addEventListener('click', event => {
+        event.stopPropagation(); confirmSegment(button.dataset.confirm);
+      }));
+      renderOverlapWarning();
+    }
+    async function saveProject(silent = false) {
+      setSaveState('正在保存…');
+      try {
+        const response = await fetch('/api/save', {
+          method: 'POST', headers: {'Content-Type':'application/json'},
+          body: JSON.stringify({segments: state.segments, labels: state.labels})
+        });
+        const payload = await response.json();
+        if (!response.ok || !payload.ok) throw new Error(payload.error || response.statusText);
+        state.segments = payload.segments;
+        state.labels = payload.labels;
+        state.warnings = payload.warnings;
+        state.dirty = false;
+        setSaveState(`${state.segments.length} 段 · 已保存`, 'ok');
+        renderLabelOptions(); renderTimeline(); renderSegments();
+        if (!silent) toast(`已保存到 ${payload.csv_path}`);
+        return true;
+      } catch (error) {
+        setSaveState(`保存失败：${error.message}`, 'error');
+        toast(`保存失败：${error.message}`, true);
+        return false;
+      }
+    }
+
+    videoSelect.addEventListener('change', () => {
+      switchVideo(Number(videoSelect.value));
+      videoSelect.blur();
+    });
+    $('previousVideoButton').addEventListener('click', event => {
+      stepVideo(-1); event.currentTarget.blur();
+    });
+    $('nextVideoButton').addEventListener('click', event => {
+      stepVideo(1); event.currentTarget.blur();
+    });
+    $('playButton').addEventListener('click', togglePlayback);
+    document.querySelectorAll('[data-step]').forEach(button => button.addEventListener('click', () => stepFrame(Number(button.dataset.step))));
+    frameSlider.addEventListener('input', () => seekFreely(frameSlider.value));
+    frameInput.addEventListener('change', () => seekFreely(frameInput.value));
+    $('timeline').addEventListener('pointerdown', event => {
+      if (event.target !== event.currentTarget) return;
+      const rect = event.currentTarget.getBoundingClientRect();
+      const ratio = (event.clientX - rect.left) / Math.max(1, rect.width);
+      const total = currentVideo()?.total_frames || 1;
+      seekFreely(Math.round(Math.max(0, Math.min(1, ratio))
+        * Math.max(1, total - 1)) + 1);
+    });
+    $('playbackRate').addEventListener('change', event => {
+      videoPlayer.playbackRate = Number(event.target.value);
+      event.target.blur();
+    });
+    videoPlayer.addEventListener('timeupdate', () => {
+      if (!state.playing) return;
+      const video = currentVideo();
+      state.currentFrame = clampFrame(Math.floor(videoPlayer.currentTime * video.fps + 1e-6) + 1);
+      frameSlider.value = state.currentFrame; frameInput.value = state.currentFrame;
+      $('frameBadge').textContent = `frame ${padFrame(state.currentFrame)}`;
+      updateTimelineCursor();
+      reachedPlaybackBoundary();
+    });
+    videoPlayer.addEventListener('ended', () => pausePlayback());
+    $('setInButton').addEventListener('click', event => { setMarker('in'); event.currentTarget.blur(); });
+    $('setOutButton').addEventListener('click', event => { setMarker('out'); event.currentTarget.blur(); });
+    startFrame.addEventListener('input', renderMarkerBadges);
+    endFrame.addEventListener('input', renderMarkerBadges);
+    labelInput.addEventListener('input', updateLabelButtons);
+    $('commitButton').addEventListener('click', () => commitSegment(false));
+    $('addAsNewButton').addEventListener('click', () => commitSegment(true));
+    $('cancelEditButton').addEventListener('click', clearEditor);
+    $('saveButton').addEventListener('click', () => saveProject(false));
+    $('predictButton').addEventListener('click', runPrediction);
+    $('trainButton').addEventListener('click', startBatchTraining);
+    $('predictionModel').addEventListener('change', event => {
+      localStorage.setItem('gestureAnnotatorPredictionModel', event.target.value);
+      renderPredictionStatus(state.predictionJobs[String(state.currentVideoId)]);
+    });
+    $('predictNextButton').addEventListener('click', event => {
+      runNextPrediction(); event.currentTarget.blur();
+    });
+    $('segmentFilter').addEventListener('input', renderSegments);
+    // Clicking back into the video/timeline means annotation mode again.
+    // Release a stale text-field focus so the following I/O keystroke is not
+    // mistaken for label/filter text input.
+    ['viewer', 'timeline'].forEach(id => $(id).addEventListener('pointerdown', () => {
+      const active = document.activeElement;
+      if (['labelInput', 'segmentFilter'].includes(active?.id)) active.blur();
+    }));
+    window.addEventListener('beforeunload', event => { if (state.dirty) { event.preventDefault(); event.returnValue = ''; } });
+    document.addEventListener('keydown', event => {
+      const active = document.activeElement;
+      // Number/range/select controls often retain focus after a mouse action.
+      // They do not accept gesture-label letters, so I/O must keep working.
+      // Only real free-text editors suppress single-letter shortcuts.
+      const editingText = active?.isContentEditable
+        || active?.tagName === 'TEXTAREA'
+        || ['labelInput', 'segmentFilter'].includes(active?.id);
+      const editingControl = active?.isContentEditable
+        || ['INPUT', 'SELECT', 'TEXTAREA'].includes(active?.tagName);
+      const shortcutKey = String(event.key || '').toLowerCase();
+      const isEnter = event.key === 'Enter'
+        || event.code === 'Enter'
+        || event.code === 'NumpadEnter';
+      const isDelete = event.key === 'Delete' || event.code === 'Delete'
+        || event.key === 'Backspace' || event.code === 'Backspace';
+      if ((event.ctrlKey || event.metaKey) && !event.altKey
+          && shortcutKey === 'z' && !editingText && !event.isComposing) {
+        event.preventDefault();
+        restoreHistory(event.shiftKey ? 'redo' : 'undo');
+        return;
+      }
+      if ((event.ctrlKey || event.metaKey) && !event.altKey
+          && shortcutKey === 'y' && !editingText && !event.isComposing) {
+        event.preventDefault(); restoreHistory('redo'); return;
+      }
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
+        event.preventDefault(); saveProject(false); return;
+      }
+      if (event.altKey && event.code === 'ArrowLeft') {
+        event.preventDefault(); stepVideo(-1); return;
+      }
+      if (event.altKey && event.code === 'ArrowRight') {
+        event.preventDefault(); stepVideo(1); return;
+      }
+      if (isEnter && ['labelInput', 'startFrame', 'endFrame'].includes(active?.id)) {
+        event.preventDefault(); active.blur(); commitSegment(); return;
+      }
+      if (event.ctrlKey || event.metaKey || event.altKey) return;
+      if (isDelete) {
+        if (editingControl || event.isComposing) return;
+        event.preventDefault();
+        if (state.selectedSegmentId) deleteSegment(state.selectedSegmentId);
+        else toast('请先点击要删除的预测区间', true);
+        return;
+      }
+      if ((event.code === 'ArrowUp' || event.code === 'ArrowDown')
+          && !editingControl && !event.isComposing) {
+        event.preventDefault();
+        stepSegment(event.code === 'ArrowDown' ? 1 : -1);
+        return;
+      }
+      if (editingText || event.isComposing) return;
+      if (event.code === 'Space') { event.preventDefault(); togglePlayback(); }
+      else if (event.code === 'ArrowLeft') { event.preventDefault(); stepFrame(event.shiftKey ? -10 : -1); }
+      else if (event.code === 'ArrowRight') { event.preventDefault(); stepFrame(event.shiftKey ? 10 : 1); }
+      else if (event.code === 'KeyI' || shortcutKey === 'i') { event.preventDefault(); setMarker('in'); }
+      else if (event.code === 'KeyO' || shortcutKey === 'o') { event.preventDefault(); setMarker('out'); }
+      else if (isEnter) { event.preventDefault(); commitSegment(); }
+    }, true);
+    bootstrap();
+  </script>
+</body>
+</html>
