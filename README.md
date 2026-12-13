@@ -1,5 +1,7 @@
 # Gesture Video Annotator
 
+![视频标注工具界面](docs/annotator-screenshot.png)
+
 离线视频区间标注工具。选择本地视频文件夹后，在浏览器中逐帧标注手势区间；结果保存为所选目录下的 `annotations.csv`，编辑状态保存为 `annotations.csv.project.json`。支持 IN/OUT 快捷键、区间拖拽、撤销恢复、视频切换和 CSV 导出。
 
 ## 源码运行
